@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
 import struct
 import tempfile
@@ -17,7 +16,7 @@ from requests.adapters import HTTPAdapter
 from requests.exceptions import RequestException
 from urllib3.util.retry import Retry
 
-from . import node_stats
+from . import filelock, node_stats
 
 from .config import (
     HTTP_POOL_MAXSIZE,
@@ -76,15 +75,18 @@ class _SharedRatePacer:
             self._fallback.wait()
             return
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            raw = os.pread(fd, 8, 0)
+            filelock.lock(fd)
+            os.lseek(fd, 0, os.SEEK_SET)
+            raw = os.read(fd, 8)
             slot = struct.unpack("d", raw)[0] if len(raw) == 8 else 0.0
             now = time.time()
             delay = max(0.0, slot - now - self.allowance)
             if budget is not None and delay > budget:
                 abort(503, description="The music service is busy right now. Try again in a minute.")
-            os.pwrite(fd, struct.pack("d", max(now, slot) + self.min_interval), 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, struct.pack("d", max(now, slot) + self.min_interval))
         finally:
+            filelock.unlock(fd)
             os.close(fd)
         if delay:
             time.sleep(delay)

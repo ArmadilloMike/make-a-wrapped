@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import os
 import queue
-import selectors
 import struct
 import subprocess
 import threading
@@ -42,6 +41,29 @@ class _Process:
             cwd=PROJECT_ROOT,
         )
         self.renders = 0
+        self._buffer = bytearray()
+        self._condition = threading.Condition()
+        self._closed = False
+        # selectors can't wait on pipes on Windows, so a reader thread feeds a buffer
+        self._reader = threading.Thread(target=self._read_output, name="wrapped-renderer", daemon=True)
+        self._reader.start()
+
+    def _read_output(self) -> None:
+        stream = self.proc.stdout
+        try:
+            while True:
+                chunk = stream.read1(65536)
+                if not chunk:
+                    break
+                with self._condition:
+                    self._buffer.extend(chunk)
+                    self._condition.notify_all()
+        except (OSError, ValueError):
+            pass
+        finally:
+            with self._condition:
+                self._closed = True
+                self._condition.notify_all()
 
     def alive(self) -> bool:
         return self.proc.poll() is None
@@ -54,19 +76,17 @@ class _Process:
             pass
 
     def _read(self, size: int, deadline: float) -> bytes:
-        fd = self.proc.stdout.fileno()
-        data = bytearray()
-        with selectors.DefaultSelector() as selector:
-            selector.register(fd, selectors.EVENT_READ)
-            while len(data) < size:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not selector.select(remaining):
-                    raise RenderTimeout()
-                chunk = os.read(fd, size - len(data))
-                if not chunk:
+        with self._condition:
+            while len(self._buffer) < size:
+                if self._closed:
                     raise RenderUnavailable("renderer exited")
-                data += chunk
-        return bytes(data)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RenderTimeout()
+                self._condition.wait(remaining)
+            data = bytes(self._buffer[:size])
+            del self._buffer[:size]
+            return data
 
     def render(self, payload: bytes, timeout: float) -> bytes:
         deadline = time.monotonic() + timeout

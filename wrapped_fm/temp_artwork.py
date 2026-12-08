@@ -13,7 +13,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 from typing import Optional, Tuple
 
-from . import cluster
+from . import cluster, fsutil
 from .config import TEMP_ARTWORK_DIR, TEMP_ARTWORK_TTL_SECONDS
 
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -55,7 +55,7 @@ def _write(token: str, data: bytes, content_type: str) -> None:
     path = _directory() / f"{token}.{extension}"
     tmp_path = path.with_suffix(f".{os.getpid()}.tmp")
     tmp_path.write_bytes(data)
-    os.replace(tmp_path, path)
+    fsutil.replace(tmp_path, path)
 
 
 def _find_local(token: str) -> Optional[Path]:

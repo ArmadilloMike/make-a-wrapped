@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from . import cluster, cluster_check, discord, metrics
+from . import cluster, cluster_check, discord, fsutil, metrics
 from .config import COUNTER_DB, TRACK_LENGTH_DB
 
 STATS_DIR = Path(os.getenv("NODE_STATS_DIR") or Path(COUNTER_DB).parent / "node-stats")
@@ -141,7 +141,7 @@ def maybe_flush(force: bool = False) -> None:
         target = STATS_DIR / f"worker-{os.getpid()}.json"
         tmp = target.with_suffix(".tmp")
         tmp.write_text(json.dumps(_worker_snapshot()), encoding="utf-8")
-        os.replace(tmp, target)
+        fsutil.replace(tmp, target)
     except OSError:
         pass
 
@@ -244,7 +244,8 @@ def _host() -> Dict[str, Any]:
     host: Dict[str, Any] = {"cpus": os.cpu_count()}
     try:
         host["load"] = [round(value, 2) for value in os.getloadavg()]
-    except OSError:
+    except (OSError, AttributeError):
+        # load average is not available on Windows
         pass
     memory = {}
     for line in _read_first("/proc/meminfo").splitlines():

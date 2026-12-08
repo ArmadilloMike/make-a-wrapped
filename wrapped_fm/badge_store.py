@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Dict, Optional
 
-from . import cluster
+from . import cluster, fsutil
 from .config import (
     BADGE_SNAPSHOT_DIR,
     BADGE_SNAPSHOT_MAX_COUNT,
@@ -109,7 +109,7 @@ def _write_snapshot(public_id: str, cleaned: Dict[str, str]) -> None:
         tmp_path = f"{path}.{os.getpid()}.tmp"
         with open(tmp_path, "w", encoding="utf-8") as handle:
             json.dump({"values": cleaned, "updated_at": time.time()}, handle)
-        os.replace(tmp_path, path)
+        fsutil.replace(tmp_path, path)
 
 
 def fetch_snapshot(public_id: str) -> Optional[Dict[str, str]]:

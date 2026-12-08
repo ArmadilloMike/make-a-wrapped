@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from werkzeug.exceptions import HTTPException
 
 from .cache import TTLCache
-from . import node_stats
+from . import fsutil, node_stats
 from .config import (
     ART_CACHE_DIR,
     ART_CACHE_MAX_BYTES,
@@ -310,7 +310,7 @@ def _write_disk_art(key: tuple, art: Tuple[str, bytes]) -> None:
     try:
         ART_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         temp.write_bytes(art[0].encode("ascii", errors="ignore") + b"\n" + art[1])
-        temp.replace(path)
+        fsutil.replace(temp, path)
     except OSError:
         temp.unlink(missing_ok=True)
         return

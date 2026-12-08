@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import tempfile
@@ -15,7 +14,7 @@ import requests
 from flask import abort, current_app, request
 from requests import RequestException
 
-from . import node_stats
+from . import filelock, node_stats
 from .config import (
     TURNSTILE_CACHE_TTL,
     TURNSTILE_ENABLED,
@@ -135,7 +134,7 @@ def verify_turnstile_token(token: str) -> bool:
         lock_fd = None
     try:
         if lock_fd is not None:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            filelock.lock(lock_fd)
             success = _shared_verified(marker) or _verify_with_cloudflare(token)
             if success:
                 try:
@@ -147,6 +146,7 @@ def verify_turnstile_token(token: str) -> bool:
             success = _verify_with_cloudflare(token)
     finally:
         if lock_fd is not None:
+            filelock.unlock(lock_fd)
             os.close(lock_fd)
     if success:
         with _cache_lock:

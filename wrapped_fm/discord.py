@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import requests
 
-from . import cluster
+from . import cluster, fsutil
 from .config import DISCORD_MENTION, DISCORD_WEBHOOK_URL, NODE_ID, SITE_URL
 
 logger = logging.getLogger("wrapped_fm")
@@ -65,7 +65,7 @@ def _write(data: Dict[str, Any]) -> bool:
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        fsutil.replace(tmp, path)
     except OSError as error:
         logger.warning("Could not save the discord settings: %s", error)
         return False

@@ -30,11 +30,7 @@ from .config import (
     CLUSTER_TIMEOUT,
     NODE_ID,
 )
-
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
+from . import filelock, fsutil
 
 logger = logging.getLogger("wrapped_fm")
 
@@ -157,7 +153,7 @@ def _queue_push(base: str, path: str, payload: Dict[str, Any]) -> None:
         name = hashlib.sha256(path.encode("utf-8")).hexdigest()[:24] + ".json"
         tmp_path = directory / f".{name}.{os.getpid()}.tmp"
         tmp_path.write_text(json.dumps({"path": path, "payload": payload}), encoding="utf-8")
-        os.replace(tmp_path, directory / name)
+        fsutil.replace(tmp_path, directory / name)
         global _pushes_waiting
         _pushes_waiting = True
     except OSError as error:
@@ -270,7 +266,7 @@ def queue_for_primary(action: str, *, json_body=None, data=None, files=None, hea
     name = f"{time.time_ns():020d}-{uuid.uuid4().hex[:8]}.json"
     tmp_path = directory / f".{name}.tmp"
     tmp_path.write_text(json.dumps(entry), encoding="utf-8")
-    os.replace(tmp_path, directory / name)
+    fsutil.replace(tmp_path, directory / name)
 
 
 def flush_outbox() -> int:
@@ -312,12 +308,9 @@ def _claim(key: str, interval: float) -> bool:
     """True for exactly one worker per interval across processes."""
     os.makedirs(CLUSTER_STATE_DIR, exist_ok=True)
     stamp = Path(CLUSTER_STATE_DIR) / f"{key}.stamp"
-    with open(f"{stamp}.lock", "a", encoding="utf-8") as lock_file:
-        if fcntl is not None:
-            try:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                return False
+    with open(f"{stamp}.lock", "a+", encoding="utf-8") as lock_file:
+        if not filelock.lock(lock_file, blocking=False):
+            return False
         try:
             try:
                 last = float(stamp.read_text().strip() or "0")
@@ -329,8 +322,7 @@ def _claim(key: str, interval: float) -> bool:
             stamp.write_text(str(now))
             return True
         finally:
-            if fcntl is not None:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            filelock.unlock(lock_file)
 
 
 def every(key: str, interval: float, job: Callable[[], Any]) -> None:

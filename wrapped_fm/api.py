@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import base64
 import copy
-import fcntl
 import json
 import logging
 import os
 import re
-import resource
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import threading
 from pathlib import Path
@@ -21,7 +20,14 @@ from pathlib import Path
 from flask import Blueprint, Response, abort, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None
+
 from . import catalog
+from . import filelock
+from . import fsutil
 from . import renderer
 from . import templates as template_store
 from .config import (
@@ -436,6 +442,8 @@ def _read_payload() -> tuple[dict, bytes | None]:
 
 
 def _limit_image_worker() -> None:
+    if resource is None:
+        return
     memory_limit = 512 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory_limit, memory_limit))
     resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
@@ -477,38 +485,79 @@ def _bwrap_command(sandbox: str, worker_path: Path) -> list:
 
 
 def _run_sanitizer(command: list, image_data: bytes, **kwargs) -> subprocess.CompletedProcess:
-    lock_path = Path("/tmp/make-a-wrapped-image-sanitizer.lock")
+    lock_path = Path(tempfile.gettempdir()) / "make-a-wrapped-image-sanitizer.lock"
     lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    abort(503, description="The artwork sanitizer is busy. Retry shortly.")
-                time.sleep(0.05)
+        if not filelock.lock(lock_fd, timeout=10):
+            abort(503, description="The artwork sanitizer is busy. Retry shortly.")
         try:
-            return subprocess.run(
-                command,
-                input=image_data,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=10,
-                check=False,
-                preexec_fn=_limit_image_worker,
+            run_kwargs = {
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.PIPE,
+                "timeout": 10,
+                "check": False,
                 **kwargs,
-            )
+            }
+            # Resource limits need a POSIX pre-exec hook; Windows has no equivalent.
+            if resource is not None:
+                run_kwargs["preexec_fn"] = _limit_image_worker
+            return subprocess.run(command, input=image_data, **run_kwargs)
         except subprocess.TimeoutExpired:
             abort(422, description="Artwork could not be decoded within the image processing limit.")
         except OSError:
             logger.exception("Artwork sanitizer could not be started")
             abort(503, description="The artwork sanitizer is unavailable.")
         finally:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            filelock.unlock(lock_fd)
     finally:
         os.close(lock_fd)
+
+
+_WINDOWS_SANITIZER_ENV = (
+    "SYSTEMROOT",
+    "WINDIR",
+    "SYSTEMDRIVE",
+    "PATHEXT",
+    "COMSPEC",
+    "PATH",
+    # Python needs the user profile to find per-user site-packages, which is
+    # where pip installs packages when there is no virtualenv.
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+)
+
+
+def _sanitizer_environment() -> dict:
+    tempdir = tempfile.gettempdir()
+    if os.name == "nt":
+        # Only pass the variables Python itself needs on Windows, not every
+        # secret the server has in its environment.
+        env = {
+            name: os.environ[name]
+            for name in _WINDOWS_SANITIZER_ENV
+            if os.environ.get(name)
+        }
+    else:
+        env = {
+            "HOME": tempdir,
+            "PATH": os.environ.get("PATH", os.defpath),
+        }
+    env.update(
+        {
+            "HOME": tempdir,
+            "TMPDIR": tempdir,
+            "TEMP": tempdir,
+            "TMP": tempdir,
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+    )
+    return env
 
 
 def _bounded_detail(stderr: bytes) -> str:
@@ -519,15 +568,18 @@ def _bounded_detail(stderr: bytes) -> str:
 
 def _sanitize_uploaded_artwork(image_data: bytes) -> bytes:
     global _bwrap_blocked
-    sandbox = shutil.which("bwrap")
-    if not sandbox:
-        abort(503, description="The artwork sandbox is unavailable.")
+    sandbox = None if os.name == "nt" else shutil.which("bwrap")
     worker_path = Path(__file__).resolve().parent / "image_sanitizer.py"
+    # -I also hides per-user site-packages, which is where pip installs on Windows.
+    isolated = "-I" if os.name != "nt" else "-E"
     direct = (
-        [sys.executable, "-I", str(worker_path)],
-        {"env": {"HOME": "/tmp", "PATH": "/usr/local/bin:/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"}, "cwd": "/tmp"},
+        [sys.executable, isolated, str(worker_path)],
+        {"env": _sanitizer_environment(), "cwd": tempfile.gettempdir()},
     )
-    if _bwrap_blocked:
+    if sandbox is None or _bwrap_blocked:
+        # Windows has no bwrap; Linux keeps refusing to run the decoder unconfined.
+        if sandbox is None and not _bwrap_blocked and os.name != "nt":
+            abort(503, description="The artwork sandbox is unavailable.")
         result = _run_sanitizer(direct[0], image_data, **direct[1])
     else:
         result = _run_sanitizer(_bwrap_command(sandbox, worker_path), image_data)
@@ -893,7 +945,7 @@ def _store_preview(path: Path, image_bytes: bytes, slug: str, size: str) -> None
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp_path.write_bytes(image_bytes)
-    os.replace(tmp_path, path)
+    fsutil.replace(tmp_path, path)
     pattern = re.compile(rf"{re.escape(slug)}-[0-9a-f]{{16}}-{size}\.png")
     for stale in path.parent.iterdir():
         if stale != path and pattern.fullmatch(stale.name):

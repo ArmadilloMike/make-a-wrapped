@@ -92,9 +92,13 @@ class WrappedApiTests(ApiTestCase):
         self.assertEqual(render.call_args.args[2][:4], b"RIFF")
         self.assertEqual(render.call_args.args[2][8:12], b"WEBP")
         command = sanitizer.call_args.args[0]
-        self.assertIn("--tmpfs", command)
-        self.assertIn("/proc", command)
-        self.assertNotIn("--proc", command)
+        if api.os.name != "nt" and api.shutil.which("bwrap"):
+            self.assertIn("--tmpfs", command)
+            self.assertIn("/proc", command)
+            self.assertNotIn("--proc", command)
+        else:
+            # Windows has no bwrap, so the worker runs directly.
+            self.assertEqual(command[-1], str(api.Path(api.__file__).resolve().parent / "image_sanitizer.py"))
 
     def test_rejects_invalid_multipart_artwork(self):
         response = self.client.post(

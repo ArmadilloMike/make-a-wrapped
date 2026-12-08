@@ -31,7 +31,7 @@ from .config import (
     TEMPLATE_OFFICIAL_DIR,
     TEMPLATE_SUBMISSION_DIR,
 )
-from . import cluster, metrics
+from . import cluster, fsutil, metrics
 from .metrics import read_wrapped_count
 
 logger = logging.getLogger("wrapped_fm")
@@ -356,7 +356,7 @@ def _write_json(path, payload: Dict[str, Any]) -> None:
     tmp_path = f"{path}.{os.getpid()}.tmp"
     with open(tmp_path, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, separators=(",", ":"))
-    os.replace(tmp_path, path)
+    fsutil.replace(tmp_path, path)
 
 
 def list_official_templates() -> List[Dict[str, Any]]:
@@ -766,7 +766,7 @@ def apply_replication(manifest: Dict[str, Dict[str, str]], fetch) -> Dict[str, i
             tmp_path = f"{path}.{os.getpid()}.tmp"
             with open(tmp_path, "wb") as handle:
                 handle.write(data)
-            os.replace(tmp_path, path)
+            fsutil.replace(tmp_path, path)
             stats["written"] += 1
         for name in set(local[kind]) - set(wanted):
             path = replicated_path(kind, name)

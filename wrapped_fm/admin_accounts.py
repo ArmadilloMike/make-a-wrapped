@@ -7,7 +7,6 @@ stored, and bumping a user's version (new password, removal) logs them out every
 from __future__ import annotations
 
 import base64
-import fcntl
 import hashlib
 import hmac
 import json
@@ -19,7 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import cluster
+from . import cluster, filelock, fsutil
 
 ROLES = ("owner", "admin", "reviewer")
 # what each role can do. owner can do everything
@@ -61,14 +60,14 @@ def _editing():
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(f"{path}.lock", "a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        filelock.lock(lock)
         data = _load()
         data.setdefault("secret", secrets.token_hex(32))
         yield data
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        fsutil.replace(tmp, path)
 
 
 def _hash(password: str, salt: bytes) -> str:
