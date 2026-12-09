@@ -2,19 +2,16 @@ import { normaliseGenreLabel } from '../utils.js';
 
 export const DEFAULT_CANVAS = { width: 1080, height: 1920 };
 
-export function normaliseTemplate(raw) {
-  const template = raw && typeof raw === 'object' ? raw : {};
-  const canvas = template.canvas || {};
-  const palette = template.palette || {};
-  const background = template.background || { type: 'solid', color: '#000000' };
-  const artwork = template.artwork || {};
-  const elements = Array.isArray(template.elements) ? template.elements : [];
+function normalisePage(raw, index = 0) {
+  const page = raw && typeof raw === 'object' ? raw : {};
+  const canvas = page.canvas || {};
+  const palette = page.palette || {};
+  const background = page.background || { type: 'solid', color: '#000000' };
+  const artwork = page.artwork || {};
+  const elements = Array.isArray(page.elements) ? page.elements : [];
   return {
-    version: template.version || 1,
-    slug: template.slug || 'untitled',
-    name: template.name || 'Untitled',
-    creator: template.creator || { id: 'unknown', name: 'Unknown' },
-    meta: template.meta || {},
+    id: typeof page.id === 'string' && page.id.trim() ? page.id.trim() : `page-${index + 1}`,
+    label: typeof page.label === 'string' && page.label.trim() ? page.label.trim() : `Page ${index + 1}`,
     canvas: {
       width: Number.isFinite(canvas.width) ? canvas.width : DEFAULT_CANVAS.width,
       height: Number.isFinite(canvas.height) ? canvas.height : DEFAULT_CANVAS.height,
@@ -37,6 +34,46 @@ export function normaliseTemplate(raw) {
     },
     elements,
   };
+}
+
+export function normaliseTemplate(raw) {
+  const template = raw && typeof raw === 'object' ? raw : {};
+  const pagesRaw = Array.isArray(template.pages) && template.pages.length
+    ? template.pages
+    : [template];
+  const pages = pagesRaw.map((page, index) => normalisePage(page, index));
+  const primary = pages[0] || normalisePage(template, 0);
+  return {
+    ...template,
+    version: template.version || 1,
+    slug: template.slug || 'untitled',
+    name: template.name || 'Untitled',
+    creator: template.creator || { id: 'unknown', name: 'Unknown' },
+    meta: template.meta || {},
+    pages,
+    // compatibility aliases for code that still treats a template as a single page
+    canvas: primary.canvas,
+    palette: primary.palette,
+    background: primary.background,
+    artwork: primary.artwork,
+    elements: primary.elements,
+  };
+}
+
+export function getTemplatePage(template, pageSelector) {
+  const normalised = normaliseTemplate(template);
+  const pages = normalised.pages;
+  if (pageSelector === undefined || pageSelector === null || pageSelector === '') return pages[0];
+  if (typeof pageSelector === 'number' && Number.isInteger(pageSelector)) {
+    return pages[Math.max(0, Math.min(pages.length - 1, pageSelector))] || pages[0];
+  }
+  const raw = String(pageSelector);
+  if (/^\d+$/.test(raw)) {
+    const idx = parseInt(raw, 10);
+    if (pages[idx]) return pages[idx];
+  }
+  const lowered = raw.toLowerCase();
+  return pages.find((page) => page.id === raw || page.id.toLowerCase() === lowered || page.label.toLowerCase() === lowered) || pages[0];
 }
 
 function normaliseBackground(background) {
@@ -68,6 +105,23 @@ export function resolveColor(template, color) {
   return palette.value;
 }
 
+function readPath(obj, path) {
+  if (!obj || typeof obj !== 'object' || typeof path !== 'string') return undefined;
+  return path.split('.').reduce((value, key) => (value && typeof value === 'object' ? value[key] : undefined), obj);
+}
+
+function formatPlayedAt(value) {
+  if (value === null || value === undefined || value === '') return '';
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const ms = value > 1e12 ? value : value * 1000;
+    const date = new Date(ms);
+    if (!Number.isNaN(date.getTime())) return date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  const date = new Date(String(value));
+  if (!Number.isNaN(date.getTime())) return date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return String(value);
+}
+
 export function resolveSlotDisplay(data, slot) {
   const safeData = data && typeof data === 'object' ? data : {};
   switch (slot) {
@@ -77,6 +131,8 @@ export function resolveSlotDisplay(data, slot) {
       return Array.isArray(safeData.tracks) ? safeData.tracks : [];
     case 'albums':
       return Array.isArray(safeData.albums) ? safeData.albums : [];
+    case 'genres':
+      return Array.isArray(safeData.genres) ? safeData.genres.filter((v) => typeof v === 'string' && v.trim()) : [];
     case 'minutes':
       if (typeof safeData.minutes === 'string') {
         return safeData.minutes;
@@ -85,10 +141,32 @@ export function resolveSlotDisplay(data, slot) {
         return String(safeData.minutes);
       }
       return '0';
-    case 'genre':
-      return normaliseGenreLabel(safeData.genre);
-    default:
+    case 'genre': {
+      const direct = normaliseGenreLabel(safeData.genre);
+      if (direct && direct.toLowerCase() !== 'no genre') return direct;
+      const genres = Array.isArray(safeData.genres) ? safeData.genres.filter((v) => typeof v === 'string' && v.trim()) : [];
+      return normaliseGenreLabel(genres[0] || direct || 'No genre');
+    }
+    case 'firstTrack.title':
+      return readPath(safeData, 'firstTrack.title') || 'No plays in this period';
+    case 'firstTrack.artist':
+      return readPath(safeData, 'firstTrack.artist') || '';
+    case 'firstTrack.playedAt': {
+      const playedAt = readPath(safeData, 'firstTrack.playedAt');
+      return formatPlayedAt(playedAt) || (safeData.firstTrack ? '' : 'No listening data available');
+    }
+    case 'firstTrack.imageUrl':
+      return readPath(safeData, 'firstTrack.imageUrl') || '';
+    default: {
+      if (typeof slot === 'string' && slot.includes('.')) {
+        const value = readPath(safeData, slot);
+        if (Array.isArray(value)) return value;
+        if (value === null || value === undefined) return '';
+        if (slot.endsWith('playedAt')) return formatPlayedAt(value);
+        return String(value);
+      }
       return '';
+    }
   }
 }
 

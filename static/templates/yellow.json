@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "slug": "yellow",
   "name": "Sunrise",
   "creator": {
@@ -15,166 +15,662 @@
     ],
     "featured": false
   },
-  "canvas": {
-    "width": 1080,
-    "height": 1920
-  },
-  "palette": {
-    "label": "#2b2118",
-    "value": "#3b2815"
-  },
-  "background": {
-    "type": "image",
-    "src": "/img/yellow.png"
-  },
-  "artwork": {
-    "enabled": true,
-    "contain": false,
-    "x": 268,
-    "y": 244,
-    "size": 544,
-    "borderRadius": 0,
-    "frame": false,
-    "frameWidth": 10
-  },
-  "elements": [
+  "pages": [
     {
-      "id": "artists-heading",
-      "kind": "text",
-      "text": "Top Artists",
-      "x": 112,
-      "y": 1080,
-      "font": {
-        "family": "Nunito",
-        "weight": 400,
-        "size": 40
+      "id": "scorecard",
+      "label": "Scorecard",
+      "canvas": {
+        "width": 1080,
+        "height": 1920
       },
-      "color": "label",
-      "baseline": "top",
-      "align": "left"
+      "palette": {
+        "label": "#2b2118",
+        "value": "#3b2815"
+      },
+      "background": {
+        "type": "image",
+        "src": "/img/yellow.png"
+      },
+      "artwork": {
+        "enabled": true,
+        "contain": false,
+        "x": 268,
+        "y": 244,
+        "size": 544,
+        "borderRadius": 0,
+        "frame": false,
+        "frameWidth": 10
+      },
+      "elements": [
+        {
+          "id": "artists-heading",
+          "kind": "text",
+          "text": "Top Artists",
+          "x": 112,
+          "y": 1080,
+          "font": {
+            "family": "Nunito",
+            "weight": 400,
+            "size": 40
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "left"
+        },
+        {
+          "id": "tracks-heading",
+          "kind": "text",
+          "text": "Top Tracks",
+          "x": 590,
+          "y": 1080,
+          "font": {
+            "family": "Nunito",
+            "weight": 400,
+            "size": 40
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "left"
+        },
+        {
+          "id": "artists-list",
+          "kind": "list",
+          "slot": "artists",
+          "x": 112,
+          "y": 1180,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 40
+          },
+          "color": "value",
+          "lineHeight": 72,
+          "maxWidth": 454,
+          "minFontSize": 40,
+          "ellipsize": true,
+          "prefix": true,
+          "baseline": "top",
+          "align": "left"
+        },
+        {
+          "id": "tracks-list",
+          "kind": "list",
+          "slot": "tracks",
+          "x": 590,
+          "y": 1180,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 40
+          },
+          "color": "value",
+          "lineHeight": 72,
+          "maxWidth": 378,
+          "minFontSize": 40,
+          "ellipsize": true,
+          "prefix": true,
+          "baseline": "top",
+          "align": "left"
+        },
+        {
+          "id": "minutes-label",
+          "kind": "text",
+          "text": "Minutes Listened",
+          "x": 112,
+          "y": 1700,
+          "font": {
+            "family": "Nunito",
+            "weight": 400,
+            "size": 40
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "left"
+        },
+        {
+          "id": "genre-label",
+          "kind": "text",
+          "text": "Top Genre",
+          "x": 590,
+          "y": 1700,
+          "font": {
+            "family": "Nunito",
+            "weight": 400,
+            "size": 40
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "left"
+        },
+        {
+          "id": "minutes-value",
+          "kind": "slot",
+          "slot": "minutes",
+          "x": 112,
+          "y": 1775,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 68
+          },
+          "color": "value",
+          "maxWidth": 454,
+          "minFontSize": 44,
+          "ellipsize": true,
+          "prefix": false,
+          "baseline": "top",
+          "align": "left"
+        },
+        {
+          "id": "genre-value",
+          "kind": "slot",
+          "slot": "genre",
+          "x": 590,
+          "y": 1775,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 68
+          },
+          "color": "value",
+          "maxWidth": 378,
+          "minFontSize": 40,
+          "ellipsize": true,
+          "prefix": false,
+          "baseline": "top",
+          "align": "left"
+        }
+      ]
     },
     {
-      "id": "tracks-heading",
-      "kind": "text",
-      "text": "Top Tracks",
-      "x": 590,
-      "y": 1080,
-      "font": {
-        "family": "Nunito",
-        "weight": 400,
-        "size": 40
+      "id": "first-track",
+      "label": "First track",
+      "canvas": {
+        "width": 1080,
+        "height": 1920
       },
-      "color": "label",
-      "baseline": "top",
-      "align": "left"
+      "palette": {
+        "label": "#2b2118",
+        "value": "#3b2815"
+      },
+      "background": {
+        "type": "image",
+        "src": "/img/yellow.png"
+      },
+      "artwork": {
+        "enabled": true,
+        "contain": false,
+        "x": 270,
+        "y": 180,
+        "size": 540,
+        "borderRadius": 0,
+        "frame": false,
+        "frameWidth": 10
+      },
+      "elements": [
+        {
+          "id": "eyebrow",
+          "kind": "text",
+          "text": "First track of the period",
+          "x": 540,
+          "y": 80,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "first-title",
+          "kind": "slot",
+          "slot": "firstTrack.title",
+          "x": 540,
+          "y": 820,
+          "font": {
+            "family": "Nunito",
+            "weight": 800,
+            "size": 72
+          },
+          "color": "value",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856,
+          "minFontSize": 36,
+          "ellipsize": true,
+          "wrap": true,
+          "lineHeight": 86
+        },
+        {
+          "id": "first-artist",
+          "kind": "slot",
+          "slot": "firstTrack.artist",
+          "x": 540,
+          "y": 1010,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856,
+          "minFontSize": 24,
+          "ellipsize": true,
+          "wrap": true,
+          "lineHeight": 54
+        },
+        {
+          "id": "played-label",
+          "kind": "text",
+          "text": "Played on",
+          "x": 540,
+          "y": 1180,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "first-played",
+          "kind": "slot",
+          "slot": "firstTrack.playedAt",
+          "x": 540,
+          "y": 1250,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "value",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856,
+          "minFontSize": 22,
+          "ellipsize": true,
+          "wrap": true,
+          "lineHeight": 54
+        },
+        {
+          "id": "fallback-note",
+          "kind": "text",
+          "text": "",
+          "x": 540,
+          "y": 1400,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        }
+      ]
     },
     {
-      "id": "artists-list",
-      "kind": "list",
-      "slot": "artists",
-      "x": 112,
-      "y": 1180,
-      "font": {
-        "family": "Nunito",
-        "weight": 700,
-        "size": 40
+      "id": "minutes",
+      "label": "Listening time",
+      "canvas": {
+        "width": 1080,
+        "height": 1920
       },
-      "color": "value",
-      "lineHeight": 72,
-      "maxWidth": 454,
-      "minFontSize": 40,
-      "ellipsize": true,
-      "prefix": true,
-      "baseline": "top",
-      "align": "left"
+      "palette": {
+        "label": "#2b2118",
+        "value": "#3b2815"
+      },
+      "background": {
+        "type": "image",
+        "src": "/img/yellow.png"
+      },
+      "artwork": {
+        "enabled": true,
+        "contain": false,
+        "x": 320,
+        "y": 220,
+        "size": 440,
+        "borderRadius": 0,
+        "frame": false,
+        "frameWidth": 10
+      },
+      "elements": [
+        {
+          "id": "eyebrow",
+          "kind": "text",
+          "text": "Total listening time",
+          "x": 540,
+          "y": 110,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "minutes-value",
+          "kind": "slot",
+          "slot": "minutes",
+          "x": 540,
+          "y": 860,
+          "font": {
+            "family": "Nunito",
+            "weight": 800,
+            "size": 140
+          },
+          "color": "value",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856,
+          "minFontSize": 72,
+          "ellipsize": true
+        },
+        {
+          "id": "minutes-unit",
+          "kind": "text",
+          "text": "minutes listened",
+          "x": 540,
+          "y": 1040,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "period-label",
+          "kind": "text",
+          "text": "in this period",
+          "x": 540,
+          "y": 1120,
+          "font": {
+            "family": "Nunito",
+            "weight": 500,
+            "size": 42
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        }
+      ]
     },
     {
-      "id": "tracks-list",
-      "kind": "list",
-      "slot": "tracks",
-      "x": 590,
-      "y": 1180,
-      "font": {
-        "family": "Nunito",
-        "weight": 700,
-        "size": 40
+      "id": "genres",
+      "label": "Top genres",
+      "canvas": {
+        "width": 1080,
+        "height": 1920
       },
-      "color": "value",
-      "lineHeight": 72,
-      "maxWidth": 378,
-      "minFontSize": 40,
-      "ellipsize": true,
-      "prefix": true,
-      "baseline": "top",
-      "align": "left"
+      "palette": {
+        "label": "#2b2118",
+        "value": "#3b2815"
+      },
+      "background": {
+        "type": "image",
+        "src": "/img/yellow.png"
+      },
+      "artwork": {
+        "enabled": true,
+        "contain": false,
+        "x": 340,
+        "y": 180,
+        "size": 400,
+        "borderRadius": 0,
+        "frame": false,
+        "frameWidth": 10
+      },
+      "elements": [
+        {
+          "id": "eyebrow",
+          "kind": "text",
+          "text": "Top genres",
+          "x": 540,
+          "y": 100,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 64
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "genres-list",
+          "kind": "list",
+          "slot": "genres",
+          "x": 112,
+          "y": 760,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 56
+          },
+          "color": "value",
+          "baseline": "top",
+          "align": "left",
+          "lineHeight": 90,
+          "maxWidth": 856,
+          "minFontSize": 48,
+          "ellipsize": true,
+          "prefix": true,
+          "wrap": true
+        }
+      ]
     },
     {
-      "id": "minutes-label",
-      "kind": "text",
-      "text": "Minutes Listened",
-      "x": 112,
-      "y": 1700,
-      "font": {
-        "family": "Nunito",
-        "weight": 400,
-        "size": 40
+      "id": "tracks",
+      "label": "Top tracks",
+      "canvas": {
+        "width": 1080,
+        "height": 1920
       },
-      "color": "label",
-      "baseline": "top",
-      "align": "left"
+      "palette": {
+        "label": "#2b2118",
+        "value": "#3b2815"
+      },
+      "background": {
+        "type": "image",
+        "src": "/img/yellow.png"
+      },
+      "artwork": {
+        "enabled": true,
+        "contain": false,
+        "x": 340,
+        "y": 180,
+        "size": 400,
+        "borderRadius": 0,
+        "frame": false,
+        "frameWidth": 10
+      },
+      "elements": [
+        {
+          "id": "eyebrow",
+          "kind": "text",
+          "text": "Top tracks",
+          "x": 540,
+          "y": 100,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 64
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "tracks-list",
+          "kind": "list",
+          "slot": "tracks",
+          "x": 112,
+          "y": 760,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 56
+          },
+          "color": "value",
+          "baseline": "top",
+          "align": "left",
+          "lineHeight": 90,
+          "maxWidth": 856,
+          "minFontSize": 48,
+          "ellipsize": true,
+          "prefix": true,
+          "wrap": true
+        }
+      ]
     },
     {
-      "id": "genre-label",
-      "kind": "text",
-      "text": "Top Genre",
-      "x": 590,
-      "y": 1700,
-      "font": {
-        "family": "Nunito",
-        "weight": 400,
-        "size": 40
+      "id": "albums",
+      "label": "Top albums",
+      "canvas": {
+        "width": 1080,
+        "height": 1920
       },
-      "color": "label",
-      "baseline": "top",
-      "align": "left"
+      "palette": {
+        "label": "#2b2118",
+        "value": "#3b2815"
+      },
+      "background": {
+        "type": "image",
+        "src": "/img/yellow.png"
+      },
+      "artwork": {
+        "enabled": true,
+        "contain": false,
+        "x": 340,
+        "y": 180,
+        "size": 400,
+        "borderRadius": 0,
+        "frame": false,
+        "frameWidth": 10
+      },
+      "elements": [
+        {
+          "id": "eyebrow",
+          "kind": "text",
+          "text": "Top albums",
+          "x": 540,
+          "y": 100,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 64
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "albums-list",
+          "kind": "list",
+          "slot": "albums",
+          "x": 112,
+          "y": 760,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 56
+          },
+          "color": "value",
+          "baseline": "top",
+          "align": "left",
+          "lineHeight": 90,
+          "maxWidth": 856,
+          "minFontSize": 48,
+          "ellipsize": true,
+          "prefix": true,
+          "wrap": true
+        }
+      ]
     },
     {
-      "id": "minutes-value",
-      "kind": "slot",
-      "slot": "minutes",
-      "x": 112,
-      "y": 1775,
-      "font": {
-        "family": "Nunito",
-        "weight": 700,
-        "size": 68
+      "id": "artists",
+      "label": "Top artists",
+      "canvas": {
+        "width": 1080,
+        "height": 1920
       },
-      "color": "value",
-      "maxWidth": 454,
-      "minFontSize": 44,
-      "ellipsize": true,
-      "prefix": false,
-      "baseline": "top",
-      "align": "left"
-    },
-    {
-      "id": "genre-value",
-      "kind": "slot",
-      "slot": "genre",
-      "x": 590,
-      "y": 1775,
-      "font": {
-        "family": "Nunito",
-        "weight": 700,
-        "size": 68
+      "palette": {
+        "label": "#2b2118",
+        "value": "#3b2815"
       },
-      "color": "value",
-      "maxWidth": 378,
-      "minFontSize": 40,
-      "ellipsize": true,
-      "prefix": false,
-      "baseline": "top",
-      "align": "left"
+      "background": {
+        "type": "image",
+        "src": "/img/yellow.png"
+      },
+      "artwork": {
+        "enabled": true,
+        "contain": false,
+        "x": 280,
+        "y": 150,
+        "size": 520,
+        "borderRadius": 0,
+        "frame": false,
+        "frameWidth": 10
+      },
+      "elements": [
+        {
+          "id": "eyebrow",
+          "kind": "text",
+          "text": "Top artists",
+          "x": 540,
+          "y": 80,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 64
+          },
+          "color": "label",
+          "baseline": "top",
+          "align": "center",
+          "maxWidth": 856
+        },
+        {
+          "id": "artists-list",
+          "kind": "list",
+          "slot": "artists",
+          "x": 112,
+          "y": 760,
+          "font": {
+            "family": "Nunito",
+            "weight": 700,
+            "size": 64
+          },
+          "color": "value",
+          "baseline": "top",
+          "align": "left",
+          "lineHeight": 100,
+          "maxWidth": 856,
+          "minFontSize": 56,
+          "ellipsize": true,
+          "prefix": true,
+          "wrap": true
+        }
+      ]
     }
   ]
 }

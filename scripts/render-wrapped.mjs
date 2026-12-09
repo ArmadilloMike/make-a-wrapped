@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import zlib from 'node:zlib';
-import { normaliseTemplate, renderTemplate } from '../static/js/templates/engine.js';
+import { getTemplatePage, normaliseTemplate, renderTemplate } from '../static/js/templates/engine.js';
 import { paintSampleArt } from '../static/js/templates/sample-art.js';
 
 const MAX_CANVAS_PIXELS = 2_500_000;
@@ -136,7 +136,8 @@ function registerFonts() {
 }
 
 async function render(input) {
-  const template = normaliseTemplate(input.template);
+  const templateDoc = normaliseTemplate(input.template);
+  const template = getTemplatePage(templateDoc, input.page ?? input.pageId ?? input.pageIndex ?? 0);
   const { width, height } = template.canvas;
   if (
     !Number.isInteger(width)

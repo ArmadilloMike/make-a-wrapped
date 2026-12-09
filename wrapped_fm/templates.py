@@ -39,7 +39,9 @@ logger = logging.getLogger("wrapped_fm")
 CANVAS_WIDTH = 1080
 CANVAS_HEIGHT = 1920
 
-SLOTS = ("artists", "tracks", "albums", "minutes", "genre")
+SLOTS = ("artists", "tracks", "albums", "minutes", "genre", "genres")
+# scalar slots may be dotted paths (e.g. firstTrack.title)
+SCALAR_SLOT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*){0,3}$")
 ELEMENT_KINDS = ("text", "list", "slot")
 BACKGROUND_TYPES = ("image", "gradient", "solid")
 CATEGORIES = (
@@ -211,6 +213,18 @@ def _validate_artwork(raw: Any) -> Dict[str, Any]:
     }
 
 
+def _validate_slot(kind: str, raw_slot: Any, index: int) -> str:
+    slot = str(raw_slot or "").strip()
+    if kind == "list":
+        if slot not in SLOTS:
+            raise TemplateInvalidError(f"Element {index} needs a valid list data slot.")
+        return slot
+    # slot/text-stat elements can use scalar slots or dotted paths (firstTrack.title etc.)
+    if slot in SLOTS or SCALAR_SLOT_RE.match(slot):
+        return slot
+    raise TemplateInvalidError(f"Element {index} needs a valid data slot.")
+
+
 def _validate_element(raw, index: int) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         raise TemplateInvalidError(f"Element {index} must be an object.")
@@ -234,15 +248,15 @@ def _validate_element(raw, index: int) -> Dict[str, Any]:
         if not element["text"] and not raw.get("text"):
             raise TemplateInvalidError(f"Element {index} is empty text.")
     else:
-        slot = str(raw.get("slot", "")).strip()
-        if slot not in SLOTS:
-            raise TemplateInvalidError(f"Element {index} needs a valid data slot.")
+        slot = _validate_slot(kind, raw.get("slot"), index)
         element["slot"] = slot
         element["maxWidth"] = _validate_number(raw.get("maxWidth", 0), 0, 0, CANVAS_WIDTH)
         element["minFontSize"] = _validate_number(raw.get("minFontSize", 24), 12, 8, 200)
         element["ellipsize"] = bool(raw.get("ellipsize", True))
-        if kind == "slot" and slot == "genre":
+        if kind == "slot" and slot in {"genre", "firstTrack.title", "firstTrack.artist", "firstTrack.playedAt"}:
             element["wrap"] = bool(raw.get("wrap", False))
+            if "lineHeight" in raw:
+                element["lineHeight"] = _validate_number(raw.get("lineHeight", 72), 72, 8, 300)
         if kind == "list":
             element["lineHeight"] = _validate_number(raw.get("lineHeight", 72), 72, 8, 300)
             element["prefix"] = bool(raw.get("prefix", True))
@@ -257,16 +271,14 @@ def _validate_element(raw, index: int) -> Dict[str, Any]:
     return element
 
 
-def validate_template(raw: Any) -> Dict[str, Any]:
-    """Validate and normalise a template document, returning a clean copy."""
+def _validate_page(raw: Any, index: int) -> Dict[str, Any]:
     if not isinstance(raw, dict):
-        raise TemplateInvalidError("Template must be a JSON object.")
-    name = _json_safe_string(raw.get("name"), _NAME_MAX)
-    if not _len_in_range(name):
-        raise TemplateInvalidError("Template name is required (1-60 chars).")
-    slug = str(raw.get("slug", "")).strip().lower()
-    if not _valid_slug(slug):
-        raise TemplateInvalidError("Slug may only contain lowercase letters, numbers and dashes.")
+        raise TemplateInvalidError(f"Page {index} must be an object.")
+    page_id = _safe_string(raw.get("id", f"page-{index + 1}"), 40) or f"page-{index + 1}"
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$", page_id):
+        raise TemplateInvalidError(f"Page {index} has an invalid id.")
+    label = _safe_string(raw.get("label", page_id.replace('-', ' ').title()), 60) or f"Page {index + 1}"
+
     canvas = raw.get("canvas")
     if isinstance(canvas, dict):
         width = _validate_number(canvas.get("width"), CANVAS_WIDTH, 100, 3000)
@@ -284,8 +296,42 @@ def validate_template(raw: Any) -> Dict[str, Any]:
 
     elements_raw = raw.get("elements")
     if not isinstance(elements_raw, list) or not elements_raw:
-        raise TemplateInvalidError("Template needs at least one element.")
+        raise TemplateInvalidError(f"Page {index} needs at least one element.")
     elements = [_validate_element(el, i) for i, el in enumerate(elements_raw)]
+    return {
+        "id": page_id,
+        "label": label,
+        "canvas": {"width": width, "height": height},
+        "palette": {"label": palette_label, "value": palette_value},
+        "background": _validate_background(raw.get("background")),
+        "artwork": _validate_artwork(raw.get("artwork")),
+        "elements": elements,
+    }
+
+
+def validate_template(raw: Any) -> Dict[str, Any]:
+    """Validate and normalise a template document, returning a clean copy."""
+    if not isinstance(raw, dict):
+        raise TemplateInvalidError("Template must be a JSON object.")
+    name = _json_safe_string(raw.get("name"), _NAME_MAX)
+    if not _len_in_range(name):
+        raise TemplateInvalidError("Template name is required (1-60 chars).")
+    slug = str(raw.get("slug", "")).strip().lower()
+    if not _valid_slug(slug):
+        raise TemplateInvalidError("Slug may only contain lowercase letters, numbers and dashes.")
+
+    pages_raw = raw.get("pages")
+    if pages_raw is None:
+        pages = [_validate_page(raw, 0)]
+    else:
+        if not isinstance(pages_raw, list) or not pages_raw:
+            raise TemplateInvalidError("Template pages must be a non-empty array.")
+        pages = [_validate_page(page, i) for i, page in enumerate(pages_raw)]
+        seen = set()
+        for page in pages:
+            if page["id"] in seen:
+                raise TemplateInvalidError(f"Duplicate page id: {page['id']}")
+            seen.add(page["id"])
 
     meta_raw = raw.get("meta")
     meta = {
@@ -302,16 +348,19 @@ def validate_template(raw: Any) -> Dict[str, Any]:
             meta["tags"] = [_safe_string(t, 40) for t in tags if isinstance(t, str)][:8]
         meta["featured"] = bool(meta_raw.get("featured", False))
 
+    primary = pages[0]
     return {
-        "version": 1,
+        "version": 2 if "pages" in raw else 1,
         "slug": slug,
         "name": name,
-        "canvas": {"width": width, "height": height},
-        "palette": {"label": palette_label, "value": palette_value},
-        "background": _validate_background(raw.get("background")),
-        "artwork": _validate_artwork(raw.get("artwork")),
         "meta": meta,
-        "elements": elements,
+        "pages": pages,
+        # compatibility aliases (primary page) for older readers
+        "canvas": primary["canvas"],
+        "palette": primary["palette"],
+        "background": primary["background"],
+        "artwork": primary["artwork"],
+        "elements": primary["elements"],
     }
 
 

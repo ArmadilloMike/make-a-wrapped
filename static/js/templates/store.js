@@ -33,7 +33,10 @@ export async function fetchTemplateList() {
 export function readLocalTemplate() {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(LOCAL_KEY) || 'null');
-    return parsed && Array.isArray(parsed.elements) ? parsed : null;
+    if (!parsed) return null;
+    if (Array.isArray(parsed.pages) && parsed.pages.length) return parsed;
+    if (Array.isArray(parsed.elements)) return parsed;
+    return null;
   } catch (error) {
     return null;
   }

@@ -78,7 +78,20 @@ class TemplateValidationTests(unittest.TestCase):
 
         result = store.validate_template(template)
 
-        self.assertTrue(result["elements"][2]["wrap"])
+        self.assertTrue(result["elements"][2]["wrap"]) 
+
+    def test_accepts_page_set_and_new_slots(self):
+        template = _valid_template()
+        page = {"id": "scorecard", "label": "Scorecard", **template, "elements": [
+            {"id": "t", "kind": "text", "text": "First", "x": 1, "y": 2, "font": {"weight": 700, "size": 48}, "color": "label"},
+            {"id": "g", "kind": "list", "slot": "genres", "x": 1, "y": 2, "font": {"weight": 700, "size": 40}, "color": "value", "lineHeight": 72, "maxWidth": 454},
+            {"id": "ft", "kind": "slot", "slot": "firstTrack.title", "x": 1, "y": 2, "font": {"weight": 700, "size": 40}, "color": "value", "maxWidth": 454},
+        ]}
+        doc = {"slug": template["slug"], "name": template["name"], "pages": [page, {**page, "id": "genres", "label": "Genres"}]}
+        result = store.validate_template(doc)
+        self.assertEqual(len(result["pages"]), 2)
+        self.assertEqual(result["pages"][0]["elements"][1]["slot"], "genres")
+        self.assertEqual(result["pages"][0]["elements"][2]["slot"], "firstTrack.title")
 
     def test_official_baseline_distributes_total_to_weights(self):
         with mock.patch.object(store, "read_wrapped_count", return_value=1000):
