@@ -763,20 +763,136 @@ def _pick_genre(tag_weights: Iterable[Tuple[str, int]]) -> str:
     return tag.title()
 
 
+def _pick_genres(tag_weights: Iterable[Tuple[str, int]], limit: int = 5) -> List[str]:
+    popular_counter: Counter = Counter()
+    fallback_counter: Counter = Counter()
+    for tag, weight in tag_weights:
+        fallback_counter[tag] += weight
+        if tag in POPULAR_GENRES:
+            popular_counter[tag] += weight
+    counter = popular_counter or fallback_counter
+    ranked = sorted(counter.items(), key=lambda item: (-item[1], item[0]))
+    names: List[str] = []
+    seen: set[str] = set()
+    for tag, _ in ranked:
+        label = " ".join(str(tag).strip().split())
+        key = label.casefold()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        names.append(label.title() if label.islower() else label)
+        if len(names) >= max(1, limit):
+            break
+    return names
+
+
+def get_lastfm_top_genres(
+    username: str,
+    *,
+    range_obj: Optional[DateRange] = None,
+    service: Optional[str] = None,
+    limit: int = 5,
+) -> List[str]:
+    artists = get_lastfm_top_artists(username, max(GENRE_ARTIST_SAMPLE, limit), range_obj=range_obj, service=service)
+    if not artists:
+        return []
+    workers = min(TAG_LOOKUP_CONCURRENCY, len(artists))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        tag_lists = list(pool.map(lambda artist: _fetch_artist_tags(artist, service or "lastfm"), artists))
+    return _pick_genres((tag for tags in tag_lists for tag in tags), limit=limit)
+
+
 def get_lastfm_top_genre(
     username: str,
     *,
     range_obj: Optional[DateRange] = None,
     service: Optional[str] = None,
 ) -> str:
-    artists = get_lastfm_top_artists(username, GENRE_ARTIST_SAMPLE, range_obj=range_obj, service=service)
-    if not artists:
-        return "No genre"
-    workers = min(TAG_LOOKUP_CONCURRENCY, len(artists))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        tag_lists = list(pool.map(lambda artist: _fetch_artist_tags(artist, service or "lastfm"), artists))
-    return _pick_genre(tag for tags in tag_lists for tag in tags)
+    genres = get_lastfm_top_genres(username, range_obj=range_obj, service=service, limit=1)
+    return genres[0] if genres else "No genre"
 
 
 def get_lastfm_artist_genre(artist_name: str, service: Optional[str] = None) -> str:
     return _pick_genre(_fetch_artist_tags(artist_name, service or "lastfm"))
+def _normalise_first_lastfm_track(entry: Dict) -> Optional[Dict[str, object]]:
+    if not isinstance(entry, dict):
+        return None
+    uts_value = entry.get("date")
+    uts = None
+    if isinstance(uts_value, dict):
+        try:
+            uts = int(uts_value.get("uts", 0))
+        except (TypeError, ValueError):
+            uts = None
+    if uts is None:
+        return None
+    artist_info = entry.get("artist") or {}
+    artist_name = (artist_info.get("#text") or "").strip() if isinstance(artist_info, dict) else ""
+    track_name = (entry.get("name") or "").strip()
+    if not track_name and not artist_name:
+        return None
+    image_url = None
+    images = entry.get("image") or []
+    if isinstance(images, list):
+        for img in reversed(images):
+            if isinstance(img, dict):
+                url = (img.get("#text") or "").strip()
+                if url:
+                    image_url = url
+                    break
+    return {
+        "title": track_name or "Unknown track",
+        "artist": artist_name or "Unknown artist",
+        "playedAt": uts,
+        "imageUrl": image_url,
+    }
+
+
+def get_lastfm_first_track(
+    username: str,
+    *,
+    range_obj: Optional[DateRange] = None,
+    service: Optional[str] = None,
+) -> Optional[Dict[str, object]]:
+    from .date_range import iter_month_windows, resolve_preset, PRESET_THIS_YEAR
+
+    resolved = range_obj or resolve_preset(PRESET_THIS_YEAR)
+    windows = iter_month_windows(resolved) or [(resolved.start_ts, resolved.end_ts)]
+    for start_ts, end_ts in windows:
+        window_end = max(start_ts, end_ts - 1)
+        tracks, attr = _fetch_recent_page(username, start_ts, window_end, 1, service=service)
+        if not tracks:
+            continue
+        candidates = [item for item in (_normalise_first_lastfm_track(entry) for entry in tracks) if item]
+        total_pages = _attr_int(attr, "totalPages")
+        if total_pages > 1:
+            last_tracks, _ = _fetch_recent_page(username, start_ts, window_end, total_pages, service=service)
+            candidates.extend(item for item in (_normalise_first_lastfm_track(entry) for entry in last_tracks) if item)
+            # boundary safety for odd pagination
+            for page in range(max(2, total_pages - 2), total_pages):
+                more_tracks, _ = _fetch_recent_page(username, start_ts, window_end, page, service=service)
+                candidates.extend(item for item in (_normalise_first_lastfm_track(entry) for entry in more_tracks) if item)
+        elif len(tracks) >= RECENTTRACKS_PAGE_SIZE:
+            # totalPages missing; walk forward but keep candidates, then prefer earliest seen
+            page = 2
+            while page <= RECENTTRACKS_MAX_PAGES:
+                page_tracks, page_attr = _fetch_recent_page(username, start_ts, window_end, page, service=service)
+                if not page_tracks:
+                    break
+                candidates.extend(item for item in (_normalise_first_lastfm_track(entry) for entry in page_tracks) if item)
+                tp = _attr_int(page_attr, "totalPages")
+                if tp > 0:
+                    if page < tp:
+                        # jump to end pages
+                        for end_page in range(max(page + 1, tp - 2), tp + 1):
+                            end_tracks, _ = _fetch_recent_page(username, start_ts, window_end, end_page, service=service)
+                            candidates.extend(item for item in (_normalise_first_lastfm_track(entry) for entry in end_tracks) if item)
+                    break
+                if len(page_tracks) < RECENTTRACKS_PAGE_SIZE:
+                    break
+                page += 1
+        in_window = [c for c in candidates if start_ts <= int(c["playedAt"]) <= window_end]
+        if in_window:
+            return min(in_window, key=lambda item: int(item["playedAt"]))
+    return None
+

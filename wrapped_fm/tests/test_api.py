@@ -46,12 +46,13 @@ class WrappedApiTests(ApiTestCase):
             self.patch(api, "get_top_tracks_payload", return_value=[{"track_name": str(i)} for i in range(count)]),
             self.patch(api, "get_top_releases_payload", return_value=[{"release_name": str(i)} for i in range(count)]),
             self.patch(api, "estimate_total_listen_minutes", return_value="42"),
-            self.patch(api, "get_top_genre", return_value="Rock"),
+            self.patch(api, "get_top_genres", return_value=["Rock", "Indie Rock"]),
+            self.patch(api, "get_first_listen", return_value={"title": "First Song", "artist": "First Artist", "playedAt": 1704067200, "imageUrl": None}),
         )
 
     def test_renders_png_svg_and_custom_artwork(self):
         cases = [
-            ("png", {"data": {"artists": ["  Alpha   Artist  "], "tracks": ["One"], "minutes": 1234, "genre": "Pop"}, "template": "black"}, "image/png"),
+            ("png", {"data": {"artists": ["  Alpha   Artist  "], "tracks": ["One"], "minutes": 1234, "genre": "Pop", "genres": ["Pop", "Indie"], "firstTrack": {"title": "First", "artist": "Alpha", "playedAt": 1704067200}}, "template": "black"}, "image/png"),
             ("svg", {"data": {"artists": ["Artist One"], "genre": "Rock"}, "format": "svg"}, "image/svg+xml"),
             ("artwork", {"data": {"artists": ["Artist One"], "artwork": SAMPLE_DATA_URL}}, "image/png"),
         ]
@@ -72,6 +73,31 @@ class WrappedApiTests(ApiTestCase):
         self.assertEqual(self.post(cases[0][1]).headers["Content-Disposition"], 'attachment; filename="wrapped-black.png"')
         self.record_generation.assert_called()
         self.record_template_use.assert_called_with("black")
+
+    def test_custom_data_normalizes_genres_and_first_track(self):
+        render = self.patch(api, "_render_image", return_value=b"generated image")
+        response = self.post({
+            "data": {
+                "artists": ["Artist One"],
+                "tracks": ["Track One"],
+                "genres": ["Dream Pop", "Indie Rock"],
+                "firstTrack": {"title": "First", "artist": "Starter", "playedAt": 1704067200},
+            }
+        })
+        self.assertEqual(response.status_code, 200)
+        data = render.call_args.args[1]
+        self.assertEqual(data["genre"], "Dream Pop")
+        self.assertEqual(data["genres"], ["Dream Pop", "Indie Rock"])
+        self.assertEqual(data["firstTrack"]["title"], "First")
+        self.assertEqual(data["firstTrack"]["artist"], "Starter")
+
+    def test_custom_data_first_track_can_be_null(self):
+        render = self.patch(api, "_render_image", return_value=b"generated image")
+        response = self.post({"data": {"artists": ["Artist One"], "firstTrack": None, "genres": []}})
+        self.assertEqual(response.status_code, 200)
+        data = render.call_args.args[1]
+        self.assertIsNone(data["firstTrack"])
+        self.assertEqual(data["genres"], [])
 
     def test_renders_multipart_artwork_after_sanitizing(self):
         render = self.patch(api, "_render_image", return_value=b"generated image")
@@ -128,8 +154,9 @@ class WrappedApiTests(ApiTestCase):
         self.assertNotIn("private image bytes", logs.output[0])
 
     def test_provider_source_uses_listenbrainz_and_limit(self):
-        artists, tracks, _, _, _ = self.mock_listenbrainz(count=10)
+        artists, tracks, _, _, _, _ = self.mock_listenbrainz(count=10)
         artwork = self.patch(api, "_provider_artwork", return_value=None)
+        render = self.patch(api, "_render_image", return_value=b"generated image")
 
         for limit, expected in ((None, 5), (8, 8)):
             with self.subTest(limit=limit):
@@ -142,6 +169,12 @@ class WrappedApiTests(ApiTestCase):
                 self.assertEqual(artists.call_args.args[1], expected)
                 self.assertEqual(tracks.call_args.args[1], expected)
                 self.assertEqual(artwork.call_args.args[1], api.resolve_preset("last_year"))
+                rendered_data = render.call_args.args[1]
+                self.assertEqual(rendered_data["genres"], ["Rock", "Indie Rock"])
+                self.assertEqual(rendered_data["genre"], "Rock")
+                self.assertEqual(rendered_data["firstTrack"]["title"], "First Song")
+                self.assertEqual(rendered_data["service"], "listenbrainz")
+                self.assertEqual(rendered_data["username"], "fan")
 
     def test_api_generation_records_allowlisted_client(self):
         self.patch(api, "API_STATS_CLIENTS", new=frozenset({"navidrome-app"}))

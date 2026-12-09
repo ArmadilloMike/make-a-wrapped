@@ -101,6 +101,33 @@ def _month_range(year: int, month: int) -> Tuple[int, int]:
     return start, end
 
 
+def iter_month_windows(range_obj: DateRange) -> List[Tuple[int, int]]:
+    """Return month windows covering the range, in chronological order.
+
+    This supports "first in range" lookups by scanning January -> February -> ...
+    within the selected period.
+    """
+    start = _dt.datetime.fromtimestamp(range_obj.start_ts, tz=_dt.timezone.utc)
+    # end_ts is exclusive; step back one second for month coverage
+    end_inclusive = max(range_obj.start_ts, range_obj.end_ts - 1)
+    end = _dt.datetime.fromtimestamp(end_inclusive, tz=_dt.timezone.utc)
+
+    cursor = _dt.datetime(start.year, start.month, 1, tzinfo=_dt.timezone.utc)
+    last = _dt.datetime(end.year, end.month, 1, tzinfo=_dt.timezone.utc)
+    windows: List[Tuple[int, int]] = []
+    while cursor <= last:
+        month_start, month_end = _month_range(cursor.year, cursor.month)
+        window_start = max(month_start, range_obj.start_ts)
+        window_end = min(month_end, range_obj.end_ts)
+        if window_end > window_start:
+            windows.append((window_start, window_end))
+        if cursor.month == 12:
+            cursor = _dt.datetime(cursor.year + 1, 1, 1, tzinfo=_dt.timezone.utc)
+        else:
+            cursor = _dt.datetime(cursor.year, cursor.month + 1, 1, tzinfo=_dt.timezone.utc)
+    return windows
+
+
 def _last_days_range(now: _dt.datetime, days: int) -> Tuple[int, int]:
     end = int(now.timestamp())
     start = int((now - _dt.timedelta(days=days)).timestamp())

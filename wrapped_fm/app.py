@@ -21,12 +21,9 @@ STATIC_DIR = BASE_DIR / "static"
 PAGES = {
     "index": "/",
     "templates": "/templates",
-    "stats": "/stats",
     "marketplace": "/marketplace",
     "editor": "/editor",
-    "lastfm-wrapped": "/lastfm-wrapped",
-    "navidrome-wrapped": "/navidrome-wrapped",
-    "spotify-wrapped-alternative": "/spotify-wrapped-alternative",
+    "admin": "/admin",
 }
 PAGE_PATHS = set(PAGES.values())
 
@@ -62,7 +59,7 @@ def create_app() -> Flask:
     def page_not_found(e):
         if request.path.startswith("/api/v1/"):
             return api_http_error_response(e)
-        return app.send_static_file('404.html'), 404
+        return {"error": {"code": "not_found", "message": "Not found."}}, 404
 
     @app.errorhandler(HTTPException)
     def handle_api_http_error(e):

@@ -44,18 +44,21 @@ from .config import (
     TEMPLATE_PREVIEW_DIR,
 )
 from .date_range import resolve_preset
-from .genres import get_top_genre
+from .genres import get_top_genre, get_top_genres
 from .lastfm import (
     estimate_lastfm_listen_minutes,
     get_lastfm_top_albums,
     get_lastfm_top_artists,
     get_lastfm_top_genre,
+    get_lastfm_top_genres,
     get_lastfm_top_tracks,
+    get_lastfm_first_track,
 )
 from .listenbrainz import (
     LB_COMPATIBLE_SERVICES,
     clamp_top_number,
     estimate_total_listen_minutes,
+    get_first_listen,
     get_top_artists_payload,
     get_top_releases_payload,
     get_top_tracks_payload,
@@ -84,7 +87,7 @@ MAX_RANKED_ITEMS = 10
 DEFAULT_PROVIDER_ITEM_COUNT = 5
 MAX_TEXT_LENGTH = 120
 PROVIDER_SERVICES = {"listenbrainz", "sonosphere", "lastfm", "librefm"}
-CUSTOM_FIELDS = {"artists", "tracks", "albums", "minutes", "genre", "period", "artwork"}
+CUSTOM_FIELDS = {"artists", "tracks", "albums", "minutes", "genre", "genres", "period", "artwork", "firstTrack"}
 PREVIEW_DATA = {
     "artists": ["Phoebe Bridgers", "Tame Impala", "Radiohead", "Fleetwood Mac", "Kendrick Lamar"],
     "tracks": ["Motion Sickness", "The Less I Know the Better", "Weird Fishes", "Dreams", "Money Trees"],
@@ -254,6 +257,31 @@ def _validate_image_dimensions(image_data: bytes, field: str) -> bool:
     return True
 
 
+def _first_track(value) -> dict | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        abort(400, description="data.firstTrack must be an object or null.")
+    title = _clean_text(value.get("title", ""), "data.firstTrack.title", required=False)
+    artist = _clean_text(value.get("artist", ""), "data.firstTrack.artist", required=False)
+    if not title and not artist:
+        return None
+    played_at = value.get("playedAt")
+    if played_at is not None and (isinstance(played_at, bool) or not isinstance(played_at, (int, float, str))):
+        abort(400, description="data.firstTrack.playedAt must be a timestamp string/number or null.")
+    if isinstance(played_at, str):
+        played_at = _clean_text(played_at, "data.firstTrack.playedAt", required=False) or None
+    image_url = value.get("imageUrl")
+    if image_url is not None:
+        image_url = _clean_text(image_url, "data.firstTrack.imageUrl", required=False) or None
+    return {
+        "title": title or "Unknown track",
+        "artist": artist or "Unknown artist",
+        "playedAt": played_at,
+        "imageUrl": image_url,
+    }
+
+
 def _custom_data(raw: dict) -> tuple[dict, bytes | None]:
     if not isinstance(raw, dict):
         abort(400, description="data must be an object.")
@@ -283,17 +311,36 @@ def _custom_data(raw: dict) -> tuple[dict, bytes | None]:
         abort(400, description="data.minutes must be a non-negative value of at most 120 characters.")
 
     genre = _clean_text(raw.get("genre", "No genre"), "data.genre")
+    genres = raw.get("genres")
+    if genres is None:
+        genres = [genre] if genre and genre.lower() != "no genre" else []
+    else:
+        genres = _ranked_items(genres, "data.genres")
+        if genres:
+            genre = genres[0]
+        elif not genre:
+            genre = "No genre"
     period = raw.get("period")
     if period is not None:
         if not isinstance(period, dict) or set(period) - {"label"}:
             abort(400, description="data.period may contain only a label string.")
         period = {"label": _clean_text(period.get("label"), "data.period.label")}
+    first_track = _first_track(raw.get("firstTrack"))
 
     artwork = raw.get("artwork")
     artwork_data = _decode_data_image(artwork, "data.artwork", MAX_CUSTOM_ARTWORK_BYTES) if artwork is not None else None
     if artwork_data:
         _validate_image_dimensions(artwork_data, "data.artwork")
-    data = {"artists": artists, "tracks": tracks, "albums": albums, "minutes": minutes, "genre": genre, "period": period}
+    data = {
+        "artists": artists,
+        "tracks": tracks,
+        "albums": albums,
+        "minutes": minutes,
+        "genre": genre,
+        "genres": genres,
+        "firstTrack": first_track,
+        "period": period,
+    }
     return data, artwork_data
 
 
@@ -369,23 +416,29 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
                 lambda: [item.get("release_name", "Unknown album") for item in get_top_releases_payload(username, count, range_obj=range_obj, service=service)]
             )
             minutes = estimate_total_listen_minutes(username, range_obj=range_obj, service=service)
-            genre = get_top_genre(username, range_obj=range_obj, service=service)
+            genres = get_top_genres(username, range_obj=range_obj, service=service, limit=max(5, count))
+            first_track = get_first_listen(username, range_obj=range_obj, service=service)
         else:
             artists = get_lastfm_top_artists(username, count, range_obj=range_obj, service=service)
             tracks = get_lastfm_top_tracks(username, count, range_obj=range_obj, service=service)
             albums = _optional_albums(lambda: get_lastfm_top_albums(username, count, range_obj=range_obj, service=service))
             minutes = estimate_lastfm_listen_minutes(username, range_obj=range_obj, service=service)
-            genre = get_lastfm_top_genre(username, range_obj=range_obj, service=service)
+            genres = get_lastfm_top_genres(username, range_obj=range_obj, service=service, limit=max(5, count))
+            first_track = get_lastfm_first_track(username, range_obj=range_obj, service=service)
     except Exception:
         logger.exception("Provider lookup failed for %s", service)
         abort(502, description="The selected music provider could not return Wrapped data.")
 
+    genres = [_clean_text(value, "provider genre") for value in (genres or [])[:max(5, count)] if isinstance(value, str) and value.strip()]
+    genre = genres[0] if genres else "No genre"
     data = {
         "artists": [_clean_text(value, "provider artist") for value in artists[:count]],
         "tracks": [_clean_text(value, "provider track") for value in tracks[:count]],
         "albums": [_clean_text(value, "provider album") for value in albums[:count]],
         "minutes": str(minutes),
         "genre": _clean_text(genre or "No genre", "provider genre"),
+        "genres": genres,
+        "firstTrack": first_track,
         "period": {
             "preset": range_obj.preset,
             "label": range_obj.label,
@@ -394,6 +447,8 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
             "end_ts": range_obj.end_ts,
             "is_custom": range_obj.is_custom,
         },
+        "username": username,
+        "service": service,
     }
     return data, {"type": "provider", "provider": service, "username": username}, range_obj
 

@@ -230,6 +230,87 @@ def format_ranked_lines(items) -> str:
     return "<br>".join(f"{idx + 1}. {value}" for idx, value in enumerate(items))
 
 
+def _normalise_first_listen(entry: Dict) -> Optional[Dict[str, object]]:
+    if not isinstance(entry, dict):
+        return None
+    listened_at = entry.get("listened_at")
+    if not isinstance(listened_at, int):
+        return None
+    track_metadata = entry.get("track_metadata") or {}
+    if not isinstance(track_metadata, dict):
+        track_metadata = {}
+    artist_name = str(track_metadata.get("artist_name") or "").strip()
+    track_name = str(track_metadata.get("track_name") or "").strip()
+    if not track_name and not artist_name:
+        return None
+    additional = track_metadata.get("additional_info") or {}
+    if not isinstance(additional, dict):
+        additional = {}
+    return {
+        "title": track_name or "Unknown track",
+        "artist": artist_name or "Unknown artist",
+        "playedAt": listened_at,
+        "recording_mbid": additional.get("recording_mbid") or None,
+        "release_mbid": additional.get("release_mbid") or None,
+        "release_name": str(track_metadata.get("release_name") or "").strip() or None,
+        "imageUrl": None,
+    }
+
+
+def _earliest_listen_in_window(username: str, start_ts: int, end_ts: int, *, service: str = "listenbrainz") -> Optional[Dict[str, object]]:
+    """Find earliest listen in [start_ts, end_ts) by scanning backward pages."""
+    max_ts = end_ts - 1
+    oldest: Optional[Dict[str, object]] = None
+    seen_floor = max_ts
+    for _ in range(LISTEN_AGGREGATION_MAX_PAGES):
+        listens = _fetch_listens_page(username, max_ts, service)
+        if not listens:
+            break
+        page_oldest = max_ts
+        found_in_window = False
+        for entry in listens:
+            listened_at = entry.get("listened_at") if isinstance(entry, dict) else None
+            if not isinstance(listened_at, int):
+                continue
+            page_oldest = min(page_oldest, listened_at)
+            if listened_at < start_ts or listened_at >= end_ts:
+                continue
+            found_in_window = True
+            candidate = _normalise_first_listen(entry)
+            if candidate and (oldest is None or int(candidate["playedAt"]) < int(oldest["playedAt"])):
+                oldest = candidate
+        # if we've moved before the window start, no earlier listen exists
+        if page_oldest < start_ts:
+            break
+        if not found_in_window and oldest is not None:
+            # we already found candidates and have moved past them
+            break
+        next_ts = page_oldest - 1
+        if next_ts >= seen_floor or next_ts < start_ts:
+            break
+        seen_floor = next_ts
+        max_ts = next_ts
+        if len(listens) < LISTEN_AGGREGATION_PAGE_SIZE and oldest is not None:
+            break
+    return oldest
+
+
+def get_first_listen(username: str, *, range_obj: Optional[DateRange] = None, service: str = "listenbrainz") -> Optional[Dict[str, object]]:
+    resolved = range_obj or _default_range()
+    from .date_range import iter_month_windows
+
+    windows = iter_month_windows(resolved)
+    if not windows:
+        windows = [(resolved.start_ts, resolved.end_ts)]
+
+    # Month-by-month (Jan -> Feb -> ...) as requested: return earliest from first month that has listens.
+    for start_ts, end_ts in windows:
+        candidate = _earliest_listen_in_window(username, start_ts, end_ts, service=service)
+        if candidate:
+            return candidate
+    return None
+
+
 def calculate_average_track_minutes(username: str, service: str = "listenbrainz") -> Optional[float]:
     sample_limit = max(1, min(AVERAGE_TRACK_SAMPLE_LIMIT, 20))
     recordings = get_top_tracks_payload(username, sample_limit, service=service)

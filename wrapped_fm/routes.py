@@ -63,7 +63,7 @@ from .date_range import (
     parse_query_params,
     resolve_preset,
 )
-from .genres import get_genre_for_artist, get_top_genre
+from .genres import get_genre_for_artist, get_top_genre, get_top_genres
 from .images import (
     ImageQueueBusyError,
     ImageQueueFullError,
@@ -74,6 +74,7 @@ from .images import (
 from .listenbrainz import (
     clamp_top_number,
     format_ranked_lines,
+    get_first_listen,
     get_top_artists_payload,
     get_top_releases_payload,
     get_top_tracks_payload,
@@ -83,9 +84,11 @@ from .listenbrainz import (
 from .lastfm import (
     estimate_lastfm_listen_minutes,
     get_lastfm_artist_genre,
+    get_lastfm_first_track,
     get_lastfm_top_albums,
     get_lastfm_top_artists,
     get_lastfm_top_genre,
+    get_lastfm_top_genres,
     get_lastfm_top_tracks,
 )
 from . import admin_accounts, cluster, cluster_check, discord, metrics, node_stats
@@ -219,6 +222,26 @@ def _safe_lb_genre(username: str, range_obj, service: str = "listenbrainz"):
         return "No genre", True
 
 
+def _safe_lb_genres(username: str, range_obj, service: str = "listenbrainz", limit: int = 5):
+    try:
+        return get_top_genres(username, range_obj=range_obj, service=service, limit=limit), False
+    except Exception as exc:
+        if user_missing(username, service):
+            raise
+        logger.warning("LB genres failed for %s: %s", username, exc)
+        return [], True
+
+
+def _safe_lb_first(username: str, range_obj, service: str = "listenbrainz"):
+    try:
+        return get_first_listen(username, range_obj=range_obj, service=service), False
+    except Exception as exc:
+        if user_missing(username, service):
+            raise
+        logger.warning("LB first listen failed for %s: %s", username, exc)
+        return None, True
+
+
 def _safe_lastfm_artists(username: str, number: int, range_obj, service: str = "lastfm"):
     try:
         return get_lastfm_top_artists(username, number, range_obj=range_obj, service=service), False
@@ -259,6 +282,22 @@ def _safe_lastfm_genre(username: str, range_obj, service: str = "lastfm"):
         return "No genre", True
 
 
+def _safe_lastfm_genres(username: str, range_obj, service: str = "lastfm", limit: int = 5):
+    try:
+        return get_lastfm_top_genres(username, range_obj=range_obj, service=service, limit=limit), False
+    except Exception as exc:
+        logger.warning("music service genres failed for %s: %s", username, exc)
+        return [], True
+
+
+def _safe_lastfm_first(username: str, range_obj, service: str = "lastfm"):
+    try:
+        return get_lastfm_first_track(username, range_obj=range_obj, service=service), False
+    except Exception as exc:
+        logger.warning("music service first track failed for %s: %s", username, exc)
+        return None, True
+
+
 def _is_lastfm_family(service: str) -> bool:
     return service in LASTFM_FAMILY_SERVICES
 
@@ -275,11 +314,6 @@ def root() -> Response:
 @bp.route("/templates")
 def templates_page() -> Response:
     return current_app.send_static_file("templates.html")
-
-
-@bp.route("/stats")
-def stats_page() -> Response:
-    return current_app.send_static_file("stats.html")
 
 
 @bp.route("/marketplace")
@@ -713,27 +747,8 @@ def _review_templates(payload, user: Optional[dict] = None) -> dict:
     abort(400, description="Unknown review action.")
 
 
-@bp.route("/lastfm-wrapped")
-def lastfm_landing() -> Response:
-    return current_app.send_static_file("lastfm-wrapped.html")
 
 
-@bp.route("/navidrome-wrapped")
-def navidrome_landing() -> Response:
-    return current_app.send_static_file("navidrome-wrapped.html")
-
-
-SERVICE_LANDING_PAGES = ("listenbrainz", "librefm", "sonosphere", "jellyfin", "maloja", "koito", "rocksky")
-
-
-@bp.route("/<any(" + ", ".join(SERVICE_LANDING_PAGES) + "):service>-wrapped")
-def service_landing(service: str) -> Response:
-    return current_app.send_static_file(f"{service}-wrapped.html")
-
-
-@bp.route("/spotify-wrapped-alternative")
-def spotify_alternative_landing() -> Response:
-    return current_app.send_static_file("spotify-wrapped-alternative.html")
 
 
 def _client_config_payload() -> dict:
@@ -1128,6 +1143,22 @@ def get_listen_time(username: str) -> str:
     return response
 
 
+@bp.route("/top/genres/<username>/<int:number>")
+@require_turnstile
+@rate_limit(STATS_RATE_LIMIT)
+def get_top_genres_user(username: str, number: int):
+    number = clamp_top_number(number)
+    service = _resolve_stats_service()
+    range_obj = _resolve_date_range()
+    if _is_lastfm_family(service):
+        genres, _ = _safe_lastfm_genres(username, range_obj, service=service, limit=number)
+    else:
+        genres, _ = _safe_lb_genres(username, range_obj, service=service, limit=number)
+    response = jsonify({"genres": genres[:number], "period": _range_metadata(range_obj)})
+    _set_period_header(response, range_obj)
+    return response
+
+
 @bp.route("/top/genre/user/<username>")
 @require_turnstile
 @rate_limit(STATS_RATE_LIMIT)
@@ -1139,6 +1170,21 @@ def get_top_genre_user(username: str) -> str:
     else:
         genre, _ = _safe_lb_genre(username, range_obj, service=service)
     response = current_app.response_class(genre, mimetype="text/plain")
+    _set_period_header(response, range_obj)
+    return response
+
+
+@bp.route("/top/first/<username>")
+@require_turnstile
+@rate_limit(STATS_RATE_LIMIT)
+def get_first_track_user(username: str):
+    service = _resolve_stats_service()
+    range_obj = _resolve_date_range()
+    if _is_lastfm_family(service):
+        first, _ = _safe_lastfm_first(username, range_obj, service=service)
+    else:
+        first, _ = _safe_lb_first(username, range_obj, service=service)
+    response = jsonify({"firstTrack": first, "period": _range_metadata(range_obj)})
     _set_period_header(response, range_obj)
     return response
 
